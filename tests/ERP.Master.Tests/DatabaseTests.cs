@@ -107,6 +107,76 @@ public class DatabaseTests
     }
 
     [Fact]
+    public async Task PurchaseInvoice_PostsPayableVatAndInventory()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"erp-master-{Guid.NewGuid():N}");
+        var database = new DatabaseManager(Path.Combine(dir, "erp.db"));
+        await database.InitializeAsync();
+        await database.AddSupplierAsync(1, "مورد اختبار", "0501111111");
+        await database.AddProductAsync(1, 1, "SKU-P", "مشتريات", 150m, 50m, 0m);
+        var supplier = Assert.Single(await database.GetSuppliersAsync(1));
+        var product = Assert.Single(await database.GetProductsAsync(1));
+
+        var invoice = await database.PostPurchaseInvoiceAsync(1, 1, supplier.Id,
+            new[] { new PurchaseInvoiceLineRequest(product.Id, 10m, 50m, 0.15m) });
+
+        Assert.Equal(500m, invoice.Net);
+        Assert.Equal(75m, invoice.Vat);
+        Assert.Equal(575m, invoice.Total);
+        Assert.Equal(10m, Assert.Single(await database.GetProductsAsync(1)).Stock);
+        Assert.Equal(0, await database.ExecuteScalarAsync("""
+            SELECT COUNT(*) FROM (
+                SELECT JournalEntryId,
+                       SUM(CAST(Debit AS REAL)) AS DebitTotal,
+                       SUM(CAST(Credit AS REAL)) AS CreditTotal
+                FROM JournalLines
+                GROUP BY JournalEntryId
+                HAVING ABS(DebitTotal - CreditTotal) > 0.001
+            );
+            """));
+
+        SQLiteCleanup(Path.Combine(dir, "erp.db"));
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public async Task TrialBalance_IncludesBalancedPostedEntries()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"erp-master-{Guid.NewGuid():N}");
+        var database = new DatabaseManager(Path.Combine(dir, "erp.db"));
+        await database.InitializeAsync();
+        await database.AddCustomerAsync(1, "عميل تقرير", "", 0m);
+        await database.AddProductAsync(1, 1, "SKU-R", "تقرير", 100m, 40m, 2m);
+        var customer = Assert.Single(await database.GetCustomersAsync(1));
+        var product = Assert.Single(await database.GetProductsAsync(1));
+        await database.PostSalesInvoiceAsync(1, 1, customer.Id,
+            new[] { new SalesInvoiceLineRequest(product.Id, 1m, 100m, 0.15m) });
+
+        var balance = await database.GetTrialBalanceAsync(1);
+        Assert.NotEmpty(balance);
+        Assert.True(balance.Sum(x => x.Debit) > 0m);
+        Assert.True(Math.Abs(balance.Sum(x => x.Debit) - balance.Sum(x => x.Credit)) < 0.01m);
+
+        SQLiteCleanup(Path.Combine(dir, "erp.db"));
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public async Task InitialAdministratorsAndRepresentatives_CanAuthenticate()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"erp-master-{Guid.NewGuid():N}");
+        var database = new DatabaseManager(Path.Combine(dir, "erp.db"));
+        await database.InitializeAsync();
+
+        Assert.True(await database.VerifyPasswordAsync("admin", "Admin@123"));
+        Assert.True(await database.VerifyPasswordAsync("sales5", "Sales@123"));
+        Assert.False(await database.VerifyPasswordAsync("admin", "wrong"));
+
+        SQLiteCleanup(Path.Combine(dir, "erp.db"));
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
     public async Task Backup_RestoresPersistentCompanyData()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"erp-master-{Guid.NewGuid():N}");

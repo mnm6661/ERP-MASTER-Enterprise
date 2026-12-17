@@ -12,9 +12,14 @@ namespace ERP.Master.Desktop;
 public partial class MainWindow : Window
 {
     private DatabaseManager? _database;
+    private readonly string _authenticatedUser;
+    private readonly string _authenticatedRole;
+    private bool IsAdmin => string.Equals(_authenticatedRole, "Admin", StringComparison.OrdinalIgnoreCase);
 
-    public MainWindow()
+    public MainWindow(string authenticatedUser = "admin", string authenticatedRole = "Admin")
     {
+        _authenticatedUser = authenticatedUser;
+        _authenticatedRole = authenticatedRole;
         InitializeComponent();
         DateText.Text = DateTime.Now.ToString("dddd، yyyy/MM/dd");
         TransactionsGrid.ItemsSource = Array.Empty<TransactionRow>();
@@ -83,6 +88,41 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (button.Content?.ToString() == "المشتريات")
+        {
+            if (_database is not null)
+            {
+                new PurchaseInvoiceWindow(_database) { Owner = this }.ShowDialog();
+                await RefreshDashboardAsync();
+            }
+            return;
+        }
+
+        if (button.Content?.ToString() == "الموردون")
+        {
+            if (_database is not null)
+            {
+                new SuppliersWindow(_database) { Owner = this }.ShowDialog();
+                await RefreshDashboardAsync();
+            }
+            return;
+        }
+
+        if (button.Content?.ToString() == "المحاسبة")
+        {
+            if (!IsAdmin)
+            {
+                MessageBox.Show("يتطلب عرض المحاسبة صلاحية مدير.", "صلاحية غير كافية",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (_database is not null)
+            {
+                new AccountingWindow(_database) { Owner = this }.ShowDialog();
+            }
+            return;
+        }
+
         MessageBox.Show($"وحدة «{button.Content}» لم تُنفذ بعد، لذلك لا يمكن تنفيذ عملياتها في هذه النسخة.",
             "الوحدة غير متاحة", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -97,6 +137,16 @@ public partial class MainWindow : Window
             if (_database is not null)
             {
                 new SalesInvoiceWindow(_database) { Owner = this }.ShowDialog();
+                await RefreshDashboardAsync();
+            }
+            return;
+        }
+
+        if (button.Content?.ToString() == "فاتورة مشتريات")
+        {
+            if (_database is not null)
+            {
+                new PurchaseInvoiceWindow(_database) { Owner = this }.ShowDialog();
                 await RefreshDashboardAsync();
             }
             return;
@@ -128,6 +178,12 @@ public partial class MainWindow : Window
 
         if (button.Content?.ToString() == "استعادة نسخة")
         {
+            if (!IsAdmin)
+            {
+                MessageBox.Show("استعادة النسخة الاحتياطية متاحة للمديرين فقط.", "صلاحية غير كافية",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             if (_database is null) return;
             var openDialog = new OpenFileDialog
             {

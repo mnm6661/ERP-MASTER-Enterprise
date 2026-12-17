@@ -141,6 +141,30 @@ public sealed class DatabaseManager
                 UnitCost TEXT NOT NULL,
                 MovementType TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS PurchaseInvoices (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                CompanyId INTEGER NOT NULL REFERENCES Companies(Id),
+                BranchId INTEGER NOT NULL REFERENCES Branches(Id),
+                SupplierId INTEGER NOT NULL REFERENCES Suppliers(Id),
+                Number TEXT NOT NULL,
+                IssueDate TEXT NOT NULL,
+                NetAmount TEXT NOT NULL,
+                VatAmount TEXT NOT NULL,
+                TotalAmount TEXT NOT NULL,
+                Posted INTEGER NOT NULL DEFAULT 1,
+                UNIQUE(CompanyId, Number)
+            );
+            CREATE TABLE IF NOT EXISTS PurchaseInvoiceLines (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                InvoiceId INTEGER NOT NULL REFERENCES PurchaseInvoices(Id) ON DELETE CASCADE,
+                ProductId INTEGER NOT NULL REFERENCES Products(Id),
+                Quantity TEXT NOT NULL,
+                UnitCost TEXT NOT NULL,
+                VatRate TEXT NOT NULL,
+                NetAmount TEXT NOT NULL,
+                VatAmount TEXT NOT NULL,
+                TotalAmount TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS AuditLog (
                 Id INTEGER PRIMARY KEY AUTOINCREMENT,
                 CompanyId INTEGER,
@@ -158,12 +182,110 @@ public sealed class DatabaseManager
             INSERT OR IGNORE INTO Accounts(CompanyId, Code, Name, NameEn, NormalBalance) VALUES
                 (1, '1100', 'العملاء', 'Accounts Receivable', 'Debit'),
                 (1, '1200', 'المخزون', 'Inventory', 'Debit'),
+                (1, '1300', 'المدينون المتنوعون', 'Other Receivables', 'Debit'),
+                (1, '2000', 'الموردون', 'Accounts Payable', 'Credit'),
                 (1, '2100', 'ضريبة القيمة المضافة المستحقة', 'VAT Payable', 'Credit'),
+                (1, '2200', 'ضريبة القيمة المضافة المدخلة', 'VAT Input', 'Debit'),
                 (1, '3000', 'إيرادات المبيعات', 'Sales Revenue', 'Credit'),
                 (1, '3100', 'الأرصدة الافتتاحية', 'Opening Balances', 'Credit'),
-                (1, '4000', 'تكلفة البضاعة المباعة', 'Cost of Goods Sold', 'Debit');
+                (1, '4000', 'تكلفة البضاعة المباعة', 'Cost of Goods Sold', 'Debit'),
+                (1, '5000', 'المشتريات', 'Purchases', 'Debit'),
+                (1, '5100', 'مصاريف المشتريات', 'Purchase Expenses', 'Debit');
             """;
         await command.ExecuteNonQueryAsync();
+        await EnsureInitialUsersAsync(connection);
+    }
+
+    private static async Task EnsureInitialUsersAsync(SqliteConnection connection)
+    {
+        var users = new[]
+        {
+            ("admin", "مدير النظام", "Admin"),
+            ("admin2", "مدير النظام الثاني", "Admin"),
+            ("sales1", "مندوب المبيعات 1", "SalesRepresentative"),
+            ("sales2", "مندوب المبيعات 2", "SalesRepresentative"),
+            ("sales3", "مندوب المبيعات 3", "SalesRepresentative"),
+            ("sales4", "مندوب المبيعات 4", "SalesRepresentative"),
+            ("sales5", "مندوب المبيعات 5", "SalesRepresentative")
+        };
+
+        foreach (var (username, displayName, role) in users)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT OR IGNORE INTO Users(CompanyId, Username, PasswordHash, DisplayName, Role, IsActive)
+                VALUES(1, $username, $passwordHash, $displayName, $role, 1);
+                """;
+            command.Parameters.AddWithValue("$username", username);
+            command.Parameters.AddWithValue("$passwordHash", HashPassword(role == "Admin" ? "Admin@123" : "Sales@123"));
+            command.Parameters.AddWithValue("$displayName", displayName);
+            command.Parameters.AddWithValue("$role", role);
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    public static string HashPassword(string password)
+    {
+        using var rng = System.Security.Cryptography.RandomNumberGenerator.Create();
+        var salt = new byte[16];
+        rng.GetBytes(salt);
+        var hash = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+            password, salt, 100_000, System.Security.Cryptography.HashAlgorithmName.SHA256, 32);
+        return $"PBKDF2-SHA256$100000${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+    }
+
+    public async Task<bool> VerifyPasswordAsync(string username, string password)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT PasswordHash FROM Users
+            WHERE Username=$username AND IsActive=1;
+            """;
+        command.Parameters.AddWithValue("$username", username.Trim());
+        var stored = await command.ExecuteScalarAsync() as string;
+        if (stored is null)
+            return false;
+
+        var parts = stored.Split('$');
+        if (parts.Length != 4 || parts[0] != "PBKDF2-SHA256")
+            return false;
+        if (!int.TryParse(parts[1], out var iterations))
+            return false;
+
+        try
+        {
+            var salt = Convert.FromBase64String(parts[2]);
+            var expected = Convert.FromBase64String(parts[3]);
+            var actual = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+                password, salt, iterations, System.Security.Cryptography.HashAlgorithmName.SHA256, expected.Length);
+            return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(actual, expected);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    public async Task<(bool Valid, string Role, string DisplayName)> AuthenticateAsync(string username, string password)
+    {
+        if (!await VerifyPasswordAsync(username, password))
+            return (false, "", "");
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Role, DisplayName
+            FROM Users
+            WHERE Username=$username AND IsActive=1;
+            """;
+        command.Parameters.AddWithValue("$username", username.Trim());
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+            return (false, "", "");
+        return (true, reader.GetString(0), reader.GetString(1));
     }
 
     public async Task<long> ExecuteScalarAsync(string sql, params SqliteParameter[] parameters)
@@ -243,6 +365,46 @@ public sealed class DatabaseManager
         command.Parameters.AddWithValue("$phone", phone.Trim());
         command.Parameters.AddWithValue("$creditLimit",
             creditLimit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync();
+        await transaction.CommitAsync();
+    }
+
+    public async Task<IReadOnlyList<SupplierRecord>> GetSuppliersAsync(long companyId)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, Name, Phone
+            FROM Suppliers
+            WHERE CompanyId=$companyId
+            ORDER BY Name COLLATE NOCASE;
+            """;
+        command.Parameters.AddWithValue("$companyId", companyId);
+        await using var reader = await command.ExecuteReaderAsync();
+        var suppliers = new List<SupplierRecord>();
+        while (await reader.ReadAsync())
+            suppliers.Add(new SupplierRecord(reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
+        return suppliers;
+    }
+
+    public async Task AddSupplierAsync(long companyId, string name, string phone)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Supplier name is required.", nameof(name));
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
+        command.CommandText = """
+            INSERT INTO Suppliers(CompanyId, Name, Phone)
+            VALUES($companyId, $name, $phone);
+            """;
+        command.Parameters.AddWithValue("$companyId", companyId);
+        command.Parameters.AddWithValue("$name", name.Trim());
+        command.Parameters.AddWithValue("$phone", phone.Trim());
         await command.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
     }
@@ -511,6 +673,157 @@ public sealed class DatabaseManager
         return new SalesInvoiceResult(invoiceId, number, netTotal, vatTotal, total);
     }
 
+    public async Task<PurchaseInvoiceResult> PostPurchaseInvoiceAsync(long companyId, long branchId,
+        long supplierId, IReadOnlyList<PurchaseInvoiceLineRequest> lines)
+    {
+        if (lines.Count == 0)
+            throw new ArgumentException("A purchase invoice must contain at least one product.", nameof(lines));
+        if (lines.Any(line => line.Quantity <= 0 || line.UnitCost < 0 || line.VatRate < 0))
+            throw new ArgumentException("Purchase quantities must be positive; costs and VAT rates cannot be negative.", nameof(lines));
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
+
+        command.CommandText = "SELECT COUNT(*) FROM Suppliers WHERE Id=$id AND CompanyId=$companyId;";
+        command.Parameters.AddWithValue("$id", supplierId);
+        command.Parameters.AddWithValue("$companyId", companyId);
+        if (Convert.ToInt64(await command.ExecuteScalarAsync()) != 1)
+            throw new InvalidOperationException("The selected supplier does not exist in this company.");
+
+        decimal netTotal = 0m;
+        decimal vatTotal = 0m;
+        var calculatedLines = new List<(PurchaseInvoiceLineRequest Line, decimal Net, decimal Vat)>();
+        foreach (var line in lines)
+        {
+            command.Parameters.Clear();
+            command.CommandText = "SELECT COUNT(*) FROM Products WHERE Id=$productId AND CompanyId=$companyId;";
+            command.Parameters.AddWithValue("$productId", line.ProductId);
+            command.Parameters.AddWithValue("$companyId", companyId);
+            if (Convert.ToInt64(await command.ExecuteScalarAsync()) != 1)
+                throw new InvalidOperationException($"Product {line.ProductId} does not exist in this company.");
+
+            var net = decimal.Round(line.Quantity * line.UnitCost, 2);
+            var vat = decimal.Round(net * line.VatRate, 2);
+            netTotal += net;
+            vatTotal += vat;
+            calculatedLines.Add((line, net, vat));
+        }
+
+        var total = decimal.Round(netTotal + vatTotal, 2);
+        var number = $"PINV-{DateTime.UtcNow:yyyyMMddHHmmssfff}";
+        command.Parameters.Clear();
+        command.CommandText = """
+            INSERT INTO PurchaseInvoices(CompanyId, BranchId, SupplierId, Number, IssueDate,
+                NetAmount, VatAmount, TotalAmount, Posted)
+            VALUES($companyId, $branchId, $supplierId, $number, $date, $net, $vat, $total, 1);
+            """;
+        command.Parameters.AddWithValue("$companyId", companyId);
+        command.Parameters.AddWithValue("$branchId", branchId);
+        command.Parameters.AddWithValue("$supplierId", supplierId);
+        command.Parameters.AddWithValue("$number", number);
+        command.Parameters.AddWithValue("$date", DateTime.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$net", ToDatabaseDecimal(netTotal));
+        command.Parameters.AddWithValue("$vat", ToDatabaseDecimal(vatTotal));
+        command.Parameters.AddWithValue("$total", ToDatabaseDecimal(total));
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = "SELECT last_insert_rowid();";
+        var invoiceId = Convert.ToInt64(await command.ExecuteScalarAsync());
+
+        foreach (var row in calculatedLines)
+        {
+            command.Parameters.Clear();
+            command.CommandText = """
+                INSERT INTO PurchaseInvoiceLines(InvoiceId, ProductId, Quantity, UnitCost, VatRate,
+                    NetAmount, VatAmount, TotalAmount)
+                VALUES($invoiceId, $productId, $quantity, $unitCost, $vatRate, $net, $vat, $total);
+                """;
+            command.Parameters.AddWithValue("$invoiceId", invoiceId);
+            command.Parameters.AddWithValue("$productId", row.Line.ProductId);
+            command.Parameters.AddWithValue("$quantity", ToDatabaseDecimal(row.Line.Quantity));
+            command.Parameters.AddWithValue("$unitCost", ToDatabaseDecimal(row.Line.UnitCost));
+            command.Parameters.AddWithValue("$vatRate", ToDatabaseDecimal(row.Line.VatRate));
+            command.Parameters.AddWithValue("$net", ToDatabaseDecimal(row.Net));
+            command.Parameters.AddWithValue("$vat", ToDatabaseDecimal(row.Vat));
+            command.Parameters.AddWithValue("$total", ToDatabaseDecimal(row.Net + row.Vat));
+            await command.ExecuteNonQueryAsync();
+
+            command.Parameters.Clear();
+            command.CommandText = """
+                INSERT INTO InventoryMovements(CompanyId, BranchId, ProductId, MovementDate,
+                    Reference, Quantity, UnitCost, MovementType)
+                VALUES($companyId, $branchId, $productId, $date, $reference, $quantity, $unitCost, 'Purchase');
+                """;
+            command.Parameters.AddWithValue("$companyId", companyId);
+            command.Parameters.AddWithValue("$branchId", branchId);
+            command.Parameters.AddWithValue("$productId", row.Line.ProductId);
+            command.Parameters.AddWithValue("$date", DateTime.UtcNow.ToString("O"));
+            command.Parameters.AddWithValue("$reference", number);
+            command.Parameters.AddWithValue("$quantity", ToDatabaseDecimal(row.Line.Quantity));
+            command.Parameters.AddWithValue("$unitCost", ToDatabaseDecimal(row.Line.UnitCost));
+            await command.ExecuteNonQueryAsync();
+        }
+
+        command.Parameters.Clear();
+        command.CommandText = """
+            INSERT INTO JournalEntries(CompanyId, BranchId, EntryDate, Reference, Description, Posted, CreatedAt)
+            VALUES($companyId, $branchId, $date, $reference, 'Purchase invoice posting', 1, $date);
+            """;
+        command.Parameters.AddWithValue("$companyId", companyId);
+        command.Parameters.AddWithValue("$branchId", branchId);
+        command.Parameters.AddWithValue("$date", DateTime.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$reference", number);
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = "SELECT last_insert_rowid();";
+        var journalId = Convert.ToInt64(await command.ExecuteScalarAsync());
+
+        await InsertJournalLineAsync(connection, (SqliteTransaction)transaction, journalId, companyId,
+            "1200", netTotal, 0m, "Inventory purchase");
+        if (vatTotal > 0m)
+            await InsertJournalLineAsync(connection, (SqliteTransaction)transaction, journalId, companyId,
+                "2200", vatTotal, 0m, "VAT input");
+        await InsertJournalLineAsync(connection, (SqliteTransaction)transaction, journalId, companyId,
+            "2000", 0m, total, "Accounts payable");
+
+        await transaction.CommitAsync();
+        return new PurchaseInvoiceResult(invoiceId, number, netTotal, vatTotal, total);
+    }
+
+    public async Task<IReadOnlyList<TrialBalanceRecord>> GetTrialBalanceAsync(long companyId)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT a.Code, a.Name, a.NameEn,
+                   COALESCE(SUM(CAST(jl.Debit AS REAL)), 0),
+                   COALESCE(SUM(CAST(jl.Credit AS REAL)), 0)
+            FROM Accounts a
+            LEFT JOIN JournalLines jl ON jl.AccountId=a.Id
+            LEFT JOIN JournalEntries je ON je.Id=jl.JournalEntryId AND je.Posted=1
+            WHERE a.CompanyId=$companyId AND (je.CompanyId=$companyId OR je.Id IS NULL)
+            GROUP BY a.Id, a.Code, a.Name, a.NameEn
+            HAVING ABS(SUM(CAST(jl.Debit AS REAL)) - SUM(CAST(jl.Credit AS REAL))) > 0.001
+               OR SUM(CAST(jl.Debit AS REAL)) + SUM(CAST(jl.Credit AS REAL)) > 0.001
+            ORDER BY a.Code;
+            """;
+        command.Parameters.AddWithValue("$companyId", companyId);
+        await using var reader = await command.ExecuteReaderAsync();
+        var records = new List<TrialBalanceRecord>();
+        while (await reader.ReadAsync())
+        {
+            records.Add(new TrialBalanceRecord(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                decimal.Round(Convert.ToDecimal(reader.GetDouble(3)), 2),
+                decimal.Round(Convert.ToDecimal(reader.GetDouble(4)), 2)));
+        }
+        return records;
+    }
+
     public async Task CreateBackupAsync(string backupPath)
     {
         var fullBackupPath = Path.GetFullPath(backupPath);
@@ -564,6 +877,7 @@ public sealed class DatabaseManager
             await destination.OpenAsync();
             source.BackupDatabase(destination);
         }
+        await InitializeAsync();
     }
 
     private static string ToDatabaseDecimal(decimal value) =>
@@ -591,6 +905,10 @@ public sealed class DatabaseManager
 }
 
 public sealed record CustomerRecord(long Id, string Name, string Phone, decimal CreditLimit);
+public sealed record SupplierRecord(long Id, string Name, string Phone);
 public sealed record ProductRecord(long Id, string Sku, string Name, decimal UnitPrice, decimal Cost, decimal Stock);
 public sealed record SalesInvoiceLineRequest(long ProductId, decimal Quantity, decimal UnitPrice, decimal VatRate);
 public sealed record SalesInvoiceResult(long Id, string Number, decimal Net, decimal Vat, decimal Total);
+public sealed record PurchaseInvoiceLineRequest(long ProductId, decimal Quantity, decimal UnitCost, decimal VatRate);
+public sealed record PurchaseInvoiceResult(long Id, string Number, decimal Net, decimal Vat, decimal Total);
+public sealed record TrialBalanceRecord(string Code, string Name, string NameEn, decimal Debit, decimal Credit);
