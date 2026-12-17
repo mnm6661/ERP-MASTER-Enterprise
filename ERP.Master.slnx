@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ERP.Master.Core/ERP.Master.Core.csproj" />
+    <Project Path="src/ERP.Master.Data/ERP.Master.Data.csproj" />
+    <Project Path="src/ERP.Master.Desktop/ERP.Master.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ERP.Master.Tests/ERP.Master.Tests.csproj" />
+  </Folder>
+</Solution>

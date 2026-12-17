@@ -1,0 +1,52 @@
+name: Build ERP MASTER Installer
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Restore
+        run: dotnet restore ERP.Master.slnx
+
+      - name: Test
+        run: dotnet test ERP.Master.slnx --configuration Release --no-restore
+
+      - name: Publish desktop application
+        run: dotnet publish src/ERP.Master.Desktop/ERP.Master.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true --output publish
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress
+
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $inno = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $inno installer\ERP.Master.iss
+          if (-not (Test-Path dist\ERP_MASTER_Setup.exe)) { throw "Installer was not produced" }
+          Get-Item dist\ERP_MASTER_Setup.exe | Format-List FullName,Length
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ERP_MASTER_Setup
+          path: dist\ERP_MASTER_Setup.exe
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist\ERP_MASTER_Setup.exe
