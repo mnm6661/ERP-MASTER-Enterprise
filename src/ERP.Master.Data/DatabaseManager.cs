@@ -14,7 +14,8 @@ public sealed class DatabaseManager
         {
             DataSource = fullPath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            ForeignKeys = true
+            ForeignKeys = true,
+            Pooling = false
         }.ToString();
     }
 

@@ -17,7 +17,7 @@ public class DatabaseTests
         }
         finally
         {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
+            SQLiteCleanup(tempPath);
         }
     }
 
@@ -29,6 +29,20 @@ public class DatabaseTests
         var database = new DatabaseManager(path);
         await database.InitializeAsync();
         Assert.True(File.Exists(path));
+        SQLiteCleanup(path);
         Directory.Delete(dir, true);
+    }
+
+    private static void SQLiteCleanup(string path)
+    {
+        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        {
+            var file = path + suffix;
+            if (File.Exists(file))
+            {
+                try { File.Delete(file); }
+                catch (IOException) { /* The host may keep a SQLite sidecar briefly locked. */ }
+            }
+        }
     }
 }
