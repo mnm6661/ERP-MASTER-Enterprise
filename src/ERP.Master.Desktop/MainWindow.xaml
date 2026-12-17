@@ -62,16 +62,16 @@
 
                 <UniformGrid Grid.Row="0" Rows="1" Columns="4" Margin="0,0,0,14">
                     <Border Style="{StaticResource MetricCard}" Background="#0E9F6E">
-                        <StackPanel><TextBlock Text="إجمالي المبيعات" Style="{StaticResource MetricTitle}"/><TextBlock Text="125,600" Style="{StaticResource MetricValue}"/><TextBlock Text="ريال سعودي" Style="{StaticResource MetricUnit}"/></StackPanel>
+                        <StackPanel><TextBlock Text="إجمالي المبيعات" Style="{StaticResource MetricTitle}"/><TextBlock Text="—" Style="{StaticResource MetricValue}"/><TextBlock Text="لا توجد بيانات بعد" Style="{StaticResource MetricUnit}"/></StackPanel>
                     </Border>
                     <Border Style="{StaticResource MetricCard}" Background="#2563EB">
-                        <StackPanel><TextBlock Text="المشتريات" Style="{StaticResource MetricTitle}"/><TextBlock Text="48,300" Style="{StaticResource MetricValue}"/><TextBlock Text="ريال سعودي" Style="{StaticResource MetricUnit}"/></StackPanel>
+                        <StackPanel><TextBlock Text="المشتريات" Style="{StaticResource MetricTitle}"/><TextBlock Text="—" Style="{StaticResource MetricValue}"/><TextBlock Text="لا توجد بيانات بعد" Style="{StaticResource MetricUnit}"/></StackPanel>
                     </Border>
                     <Border Style="{StaticResource MetricCard}" Background="#F59E0B">
-                        <StackPanel><TextBlock Text="العملاء" Style="{StaticResource MetricTitle}"/><TextBlock Text="32,500" Style="{StaticResource MetricValue}"/><TextBlock Text="عميل نشط" Style="{StaticResource MetricUnit}"/></StackPanel>
+                        <StackPanel><TextBlock Text="العملاء" Style="{StaticResource MetricTitle}"/><TextBlock x:Name="CustomerCount" Text="0" Style="{StaticResource MetricValue}"/><TextBlock Text="عملاء مسجلون" Style="{StaticResource MetricUnit}"/></StackPanel>
                     </Border>
                     <Border Style="{StaticResource MetricCard}" Background="#7C3AED">
-                        <StackPanel><TextBlock Text="قيمة المخزون" Style="{StaticResource MetricTitle}"/><TextBlock Text="86,200" Style="{StaticResource MetricValue}"/><TextBlock Text="ريال سعودي" Style="{StaticResource MetricUnit}"/></StackPanel>
+                        <StackPanel><TextBlock Text="قيمة المخزون" Style="{StaticResource MetricTitle}"/><TextBlock Text="—" Style="{StaticResource MetricValue}"/><TextBlock Text="لا توجد بيانات بعد" Style="{StaticResource MetricUnit}"/></StackPanel>
                     </Border>
                 </UniformGrid>
 
@@ -84,12 +84,8 @@
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Top" Text="مبيعات آخر 6 شهور" FontSize="16" FontWeight="Bold" Foreground="#173A64"/>
                             <UniformGrid Rows="1" Columns="6" VerticalAlignment="Bottom" Height="170">
-                                <Border Style="{StaticResource Bar}" Height="105" Background="#2563EB"/>
-                                <Border Style="{StaticResource Bar}" Height="125" Background="#2563EB"/>
-                                <Border Style="{StaticResource Bar}" Height="92" Background="#2563EB"/>
-                                <Border Style="{StaticResource Bar}" Height="145" Background="#2563EB"/>
-                                <Border Style="{StaticResource Bar}" Height="166" Background="#2563EB"/>
-                                <Border Style="{StaticResource Bar}" Height="178" Background="#2563EB"/>
+                                <TextBlock Text="لا توجد فواتير مسجلة لعرض المبيعات" HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" Foreground="#68788A"/>
                             </UniformGrid>
                         </DockPanel>
                     </Border>

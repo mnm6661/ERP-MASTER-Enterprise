@@ -10,17 +10,13 @@ namespace ERP.Master.Desktop;
 /// </summary>
 public partial class MainWindow : Window
 {
+    private DatabaseManager? _database;
+
     public MainWindow()
     {
         InitializeComponent();
         DateText.Text = DateTime.Now.ToString("dddd، yyyy/MM/dd");
-        TransactionsGrid.ItemsSource = new[]
-        {
-            new TransactionRow("2026/12/16", "فاتورة مبيعات - شركة النور", "12,500", "مرحل"),
-            new TransactionRow("2026/12/16", "فاتورة مشتريات", "8,750", "مرحل"),
-            new TransactionRow("2026/12/15", "سند قبض - محمد أحمد", "15,000", "مرحل"),
-            new TransactionRow("2026/12/15", "سند مصروفات", "2,300", "مرحل")
-        };
+        TransactionsGrid.ItemsSource = Array.Empty<TransactionRow>();
         Loaded += MainWindow_Loaded;
     }
 
@@ -31,8 +27,10 @@ public partial class MainWindow : Window
             var dataDirectory = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ERP-MASTER");
-            var database = new DatabaseManager(Path.Combine(dataDirectory, "erp-master.db"));
-            await database.InitializeAsync();
+            _database = new DatabaseManager(Path.Combine(dataDirectory, "erp-master.db"));
+            await _database.InitializeAsync();
+            var customers = await _database.GetCustomersAsync(1);
+            CustomerCount.Text = customers.Count.ToString("N0");
             DatabaseStatus.Text = "قاعدة البيانات: متصلة";
         }
         catch (Exception exception)
@@ -45,16 +43,34 @@ public partial class MainWindow : Window
 
     private void Navigation_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button)
-            MessageBox.Show($"وحدة «{button.Content}» متاحة في هذه النسخة من النظام.",
-                "ERP MASTER", MessageBoxButton.OK, MessageBoxImage.Information);
+        if (sender is not Button button)
+            return;
+
+        if (button.Content?.ToString() == "لوحة التحكم")
+            return;
+
+        if (button.Content?.ToString() == "العملاء")
+        {
+            if (_database is null)
+            {
+                MessageBox.Show("قاعدة البيانات غير متاحة. أعد تشغيل التطبيق بعد حل مشكلة الاتصال.",
+                    "تعذر فتح العملاء", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            new CustomersWindow(_database) { Owner = this }.ShowDialog();
+            return;
+        }
+
+        MessageBox.Show($"وحدة «{button.Content}» لم تُنفذ بعد، لذلك لا يمكن تنفيذ عملياتها في هذه النسخة.",
+            "الوحدة غير متاحة", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private void QuickAction_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button button)
-            MessageBox.Show($"تم اختيار إجراء: {button.Content}", "إجراء سريع",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show($"إجراء «{button.Content}» غير منفذ بعد. لا توجد عملية محفوظة أو بيانات تجريبية.",
+                "الإجراء غير متاح", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }
 

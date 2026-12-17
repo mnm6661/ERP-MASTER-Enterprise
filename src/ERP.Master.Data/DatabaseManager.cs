@@ -144,4 +144,56 @@ public sealed class DatabaseManager
         var result = await command.ExecuteScalarAsync();
         return result is null ? 0 : Convert.ToInt64(result);
     }
+
+    public async Task<IReadOnlyList<CustomerRecord>> GetCustomersAsync(long companyId)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, Name, Phone, CreditLimit
+            FROM Customers
+            WHERE CompanyId = $companyId
+            ORDER BY Name COLLATE NOCASE;
+            """;
+        command.Parameters.AddWithValue("$companyId", companyId);
+        await using var reader = await command.ExecuteReaderAsync();
+        var customers = new List<CustomerRecord>();
+        while (await reader.ReadAsync())
+        {
+            customers.Add(new CustomerRecord(
+                reader.GetInt64(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                decimal.Parse(reader.GetString(3), System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        return customers;
+    }
+
+    public async Task AddCustomerAsync(long companyId, string name, string phone, decimal creditLimit)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Customer name is required.", nameof(name));
+        if (creditLimit < 0)
+            throw new ArgumentOutOfRangeException(nameof(creditLimit), "Credit limit cannot be negative.");
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
+        command.CommandText = """
+            INSERT INTO Customers(CompanyId, Name, Phone, CreditLimit)
+            VALUES($companyId, $name, $phone, $creditLimit);
+            """;
+        command.Parameters.AddWithValue("$companyId", companyId);
+        command.Parameters.AddWithValue("$name", name.Trim());
+        command.Parameters.AddWithValue("$phone", phone.Trim());
+        command.Parameters.AddWithValue("$creditLimit",
+            creditLimit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync();
+        await transaction.CommitAsync();
+    }
 }
+
+public sealed record CustomerRecord(long Id, string Name, string Phone, decimal CreditLimit);

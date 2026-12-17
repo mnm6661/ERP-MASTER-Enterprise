@@ -33,6 +33,24 @@ public class DatabaseTests
         Directory.Delete(dir, true);
     }
 
+    [Fact]
+    public async Task Customer_CanBeSavedAndLoadedFromCompanyDatabase()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"erp-master-{Guid.NewGuid():N}", "erp.db");
+        var database = new DatabaseManager(path);
+        await database.InitializeAsync();
+        await database.AddCustomerAsync(1, "عميل اختبار", "0500000000", 500m);
+
+        var customers = await database.GetCustomersAsync(1);
+        var saved = Assert.Single(customers);
+        Assert.Equal("عميل اختبار", saved.Name);
+        Assert.Equal("0500000000", saved.Phone);
+        Assert.Equal(500m, saved.CreditLimit);
+
+        SQLiteCleanup(path);
+        Directory.Delete(Path.GetDirectoryName(path)!, true);
+    }
+
     private static void SQLiteCleanup(string path)
     {
         foreach (var suffix in new[] { "", "-wal", "-shm" })

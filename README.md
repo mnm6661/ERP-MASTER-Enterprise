@@ -18,6 +18,7 @@ Native Arabic-first Windows desktop accounting and ERP application built with C#
 - Invoice net/VAT/total calculation.
 - SQLite local database with migrations-at-startup and automatic directory creation.
 - Company, branch, account, journal, customer, supplier, product and audit-log schema.
+- Persistent customer listing and customer creation with input validation.
 - Upgrade-safe local data under `%LOCALAPPDATA%\ERP-MASTER`.
 
 ## External work remaining
@@ -26,5 +27,7 @@ Native Arabic-first Windows desktop accounting and ERP application built with C#
 - Official WhatsApp Cloud API credentials and message templates.
 - AI provider credentials and invoice OCR integration.
 - Full operational CRUD screens for each ERP module.
+
+The dashboard does not display sample financial totals. Until invoice and inventory workflows are implemented, those totals are shown as unavailable. Only customer management is currently an operational end-user module; other navigation items explicitly report that they are not implemented.
 
 No ZATCA or AI/WhatsApp integration is claimed as certified or complete until the corresponding credentials and end-to-end validation are supplied.
