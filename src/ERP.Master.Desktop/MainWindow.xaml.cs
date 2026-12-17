@@ -1,4 +1,5 @@
 ﻿using ERP.Master.Data;
+using Microsoft.Win32;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,8 +30,7 @@ public partial class MainWindow : Window
                 "ERP-MASTER");
             _database = new DatabaseManager(Path.Combine(dataDirectory, "erp-master.db"));
             await _database.InitializeAsync();
-            var customers = await _database.GetCustomersAsync(1);
-            CustomerCount.Text = customers.Count.ToString("N0");
+            await RefreshDashboardAsync();
             DatabaseStatus.Text = "قاعدة البيانات: متصلة";
         }
         catch (Exception exception)
@@ -41,13 +41,33 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Navigation_Click(object sender, RoutedEventArgs e)
+    private async void Navigation_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button)
             return;
 
         if (button.Content?.ToString() == "لوحة التحكم")
             return;
+
+        if (button.Content?.ToString() == "المبيعات")
+        {
+            if (_database is not null)
+            {
+                new SalesInvoiceWindow(_database) { Owner = this }.ShowDialog();
+                await RefreshDashboardAsync();
+            }
+            return;
+        }
+
+        if (button.Content?.ToString() == "المخزون")
+        {
+            if (_database is not null)
+            {
+                new ProductsWindow(_database) { Owner = this }.ShowDialog();
+                await RefreshDashboardAsync();
+            }
+            return;
+        }
 
         if (button.Content?.ToString() == "العملاء")
         {
@@ -59,6 +79,7 @@ public partial class MainWindow : Window
             }
 
             new CustomersWindow(_database) { Owner = this }.ShowDialog();
+            await RefreshDashboardAsync();
             return;
         }
 
@@ -66,11 +87,87 @@ public partial class MainWindow : Window
             "الوحدة غير متاحة", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    private void QuickAction_Click(object sender, RoutedEventArgs e)
+    private async void QuickAction_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button)
-            MessageBox.Show($"إجراء «{button.Content}» غير منفذ بعد. لا توجد عملية محفوظة أو بيانات تجريبية.",
-                "الإجراء غير متاح", MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (sender is not Button button)
+            return;
+
+        if (button.Content?.ToString() == "فاتورة مبيعات")
+        {
+            if (_database is not null)
+            {
+                new SalesInvoiceWindow(_database) { Owner = this }.ShowDialog();
+                await RefreshDashboardAsync();
+            }
+            return;
+        }
+
+        if (button.Content?.ToString() == "نسخة احتياطية")
+        {
+            if (_database is null) return;
+            var saveDialog = new SaveFileDialog
+            {
+                Title = "حفظ نسخة احتياطية",
+                Filter = "ERP MASTER database backup (*.db)|*.db",
+                FileName = $"ERP-MASTER-{DateTime.Now:yyyyMMdd-HHmmss}.db",
+                AddExtension = true
+            };
+            if (saveDialog.ShowDialog(this) != true) return;
+            try
+            {
+                await _database.CreateBackupAsync(saveDialog.FileName);
+                MessageBox.Show($"تم إنشاء النسخة الاحتياطية:\n{saveDialog.FileName}",
+                    "اكتمل النسخ الاحتياطي", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(exception.Message, "فشل النسخ الاحتياطي", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            return;
+        }
+
+        if (button.Content?.ToString() == "استعادة نسخة")
+        {
+            if (_database is null) return;
+            var openDialog = new OpenFileDialog
+            {
+                Title = "اختيار نسخة ERP MASTER للاستعادة",
+                Filter = "ERP MASTER database backup (*.db)|*.db",
+                CheckFileExists = true
+            };
+            if (openDialog.ShowDialog(this) != true) return;
+            if (MessageBox.Show("ستحل النسخة المختارة محل بيانات الشركة الحالية. هل تريد المتابعة؟",
+                    "تأكيد استعادة البيانات", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            try
+            {
+                var dataDirectory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ERP-MASTER");
+                var safetyBackup = Path.Combine(dataDirectory, $"قبل-الاستعادة-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+                await _database.CreateBackupAsync(safetyBackup);
+                await _database.RestoreBackupAsync(openDialog.FileName);
+                await RefreshDashboardAsync();
+                MessageBox.Show($"تمت الاستعادة. حُفظت نسخة أمان سابقة في:\n{safetyBackup}",
+                    "اكتملت الاستعادة", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(exception.Message, "فشلت استعادة البيانات", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            return;
+        }
+
+        MessageBox.Show($"إجراء «{button.Content}» لم يُنفذ بعد.",
+            "الإجراء غير متاح", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private async Task RefreshDashboardAsync()
+    {
+        if (_database is null) return;
+        var customers = await _database.GetCustomersAsync(1);
+        CustomerCount.Text = customers.Count.ToString("N0");
+        SalesTotal.Text = (await _database.GetSalesTotalAsync(1)).ToString("N2");
+        InventoryValue.Text = (await _database.GetInventoryValueAsync(1)).ToString("N2");
     }
 }
 

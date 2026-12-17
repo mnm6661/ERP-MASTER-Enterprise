@@ -51,6 +51,84 @@ public class DatabaseTests
         Directory.Delete(Path.GetDirectoryName(path)!, true);
     }
 
+    [Fact]
+    public async Task SalesInvoice_PostsVatBalancedJournalAndStockMovement()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"erp-master-{Guid.NewGuid():N}");
+        var database = new DatabaseManager(Path.Combine(dir, "erp.db"));
+        await database.InitializeAsync();
+        await database.AddCustomerAsync(1, "عميل", "", 0m);
+        await database.AddProductAsync(1, 1, "SKU-1", "صنف", 100m, 40m, 2.5m);
+        var customer = Assert.Single(await database.GetCustomersAsync(1));
+        var product = Assert.Single(await database.GetProductsAsync(1));
+
+        var invoice = await database.PostSalesInvoiceAsync(1, 1, customer.Id,
+            new[] { new SalesInvoiceLineRequest(product.Id, 1.25m, 100m, 0.15m) });
+
+        Assert.Equal(125m, invoice.Net);
+        Assert.Equal(18.75m, invoice.Vat);
+        Assert.Equal(143.75m, invoice.Total);
+        Assert.Equal(1, await database.ExecuteScalarAsync("SELECT COUNT(*) FROM SalesInvoices WHERE Posted=1"));
+        Assert.Equal(7, await database.ExecuteScalarAsync("SELECT COUNT(*) FROM JournalLines"));
+        Assert.Equal(0, await database.ExecuteScalarAsync("""
+            SELECT COUNT(*) FROM (
+                SELECT JournalEntryId, SUM(CAST(Debit AS REAL)) AS DebitTotal,
+                       SUM(CAST(Credit AS REAL)) AS CreditTotal
+                FROM JournalLines GROUP BY JournalEntryId
+                HAVING ABS(DebitTotal - CreditTotal) > 0.001
+            );
+            """));
+        var remaining = Assert.Single(await database.GetProductsAsync(1));
+        Assert.Equal(1.25m, remaining.Stock);
+        Assert.Equal(143.75m, await database.GetSalesTotalAsync(1));
+        Assert.Equal(50m, await database.GetInventoryValueAsync(1));
+
+        SQLiteCleanup(Path.Combine(dir, "erp.db"));
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public async Task SalesInvoice_RejectsSaleAboveAvailableStock()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"erp-master-{Guid.NewGuid():N}");
+        var database = new DatabaseManager(Path.Combine(dir, "erp.db"));
+        await database.InitializeAsync();
+        await database.AddCustomerAsync(1, "عميل", "", 0m);
+        await database.AddProductAsync(1, 1, "SKU-1", "صنف", 100m, 40m, 1m);
+        var customer = Assert.Single(await database.GetCustomersAsync(1));
+        var product = Assert.Single(await database.GetProductsAsync(1));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => database.PostSalesInvoiceAsync(1, 1, customer.Id,
+            new[] { new SalesInvoiceLineRequest(product.Id, 2m, 100m, 0.15m) }));
+
+        Assert.Equal(0, await database.ExecuteScalarAsync("SELECT COUNT(*) FROM SalesInvoices"));
+        SQLiteCleanup(Path.Combine(dir, "erp.db"));
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public async Task Backup_RestoresPersistentCompanyData()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"erp-master-{Guid.NewGuid():N}");
+        var sourcePath = Path.Combine(dir, "source.db");
+        var backupPath = Path.Combine(dir, "backup.db");
+        var restoredPath = Path.Combine(dir, "restored.db");
+        var source = new DatabaseManager(sourcePath);
+        await source.InitializeAsync();
+        await source.AddCustomerAsync(1, "نسخة محفوظة", "", 0m);
+        await source.CreateBackupAsync(backupPath);
+
+        var restored = new DatabaseManager(restoredPath);
+        await restored.InitializeAsync();
+        await restored.RestoreBackupAsync(backupPath);
+
+        var customer = Assert.Single(await restored.GetCustomersAsync(1));
+        Assert.Equal("نسخة محفوظة", customer.Name);
+        foreach (var path in new[] { sourcePath, backupPath, restoredPath })
+            SQLiteCleanup(path);
+        Directory.Delete(dir, true);
+    }
+
     private static void SQLiteCleanup(string path)
     {
         foreach (var suffix in new[] { "", "-wal", "-shm" })

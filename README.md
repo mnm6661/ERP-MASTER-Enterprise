@@ -13,13 +13,15 @@ Native Arabic-first Windows desktop accounting and ERP application built with C#
 ## Implemented foundation
 
 - Arabic RTL professional desktop shell based on the supplied workflow reference.
-- Saudi SAR/VAT domain calculations.
-- Double-entry journal validation and sales posting journal builder.
-- Invoice net/VAT/total calculation.
-- SQLite local database with migrations-at-startup and automatic directory creation.
+- Persistent customer management.
+- Product catalog with opening stock and precise stock movement balances.
+- Sales invoice entry with line quantities, Saudi 15% VAT calculation, stock validation, and posting.
+- Sales posting creates a balanced double-entry journal and inventory/COGS movements atomically.
+- Live dashboard sales, customer, and inventory valuation totals.
+- SQLite local database with startup schema initialization and automatic directory creation.
 - Company, branch, account, journal, customer, supplier, product and audit-log schema.
-- Persistent customer listing and customer creation with input validation.
 - Upgrade-safe local data under `%LOCALAPPDATA%\ERP-MASTER`.
+- Manual SQLite backup and integrity-checked restore; restore first creates a safety backup.
 
 ## External work remaining
 
@@ -28,6 +30,6 @@ Native Arabic-first Windows desktop accounting and ERP application built with C#
 - AI provider credentials and invoice OCR integration.
 - Full operational CRUD screens for each ERP module.
 
-The dashboard does not display sample financial totals. Until invoice and inventory workflows are implemented, those totals are shown as unavailable. Only customer management is currently an operational end-user module; other navigation items explicitly report that they are not implemented.
+Purchasing, returns, supplier management, multi-warehouse transfers, payroll, POS, and the other advanced modules remain unfinished. The application does not present sample transaction data; unfinished actions report their status instead of simulating a completed operation.
 
 No ZATCA or AI/WhatsApp integration is claimed as certified or complete until the corresponding credentials and end-to-end validation are supplied.

@@ -62,7 +62,7 @@
 
                 <UniformGrid Grid.Row="0" Rows="1" Columns="4" Margin="0,0,0,14">
                     <Border Style="{StaticResource MetricCard}" Background="#0E9F6E">
-                        <StackPanel><TextBlock Text="إجمالي المبيعات" Style="{StaticResource MetricTitle}"/><TextBlock Text="—" Style="{StaticResource MetricValue}"/><TextBlock Text="لا توجد بيانات بعد" Style="{StaticResource MetricUnit}"/></StackPanel>
+                        <StackPanel><TextBlock Text="إجمالي المبيعات" Style="{StaticResource MetricTitle}"/><TextBlock x:Name="SalesTotal" Text="0" Style="{StaticResource MetricValue}"/><TextBlock Text="ريال سعودي" Style="{StaticResource MetricUnit}"/></StackPanel>
                     </Border>
                     <Border Style="{StaticResource MetricCard}" Background="#2563EB">
                         <StackPanel><TextBlock Text="المشتريات" Style="{StaticResource MetricTitle}"/><TextBlock Text="—" Style="{StaticResource MetricValue}"/><TextBlock Text="لا توجد بيانات بعد" Style="{StaticResource MetricUnit}"/></StackPanel>
@@ -71,7 +71,7 @@
                         <StackPanel><TextBlock Text="العملاء" Style="{StaticResource MetricTitle}"/><TextBlock x:Name="CustomerCount" Text="0" Style="{StaticResource MetricValue}"/><TextBlock Text="عملاء مسجلون" Style="{StaticResource MetricUnit}"/></StackPanel>
                     </Border>
                     <Border Style="{StaticResource MetricCard}" Background="#7C3AED">
-                        <StackPanel><TextBlock Text="قيمة المخزون" Style="{StaticResource MetricTitle}"/><TextBlock Text="—" Style="{StaticResource MetricValue}"/><TextBlock Text="لا توجد بيانات بعد" Style="{StaticResource MetricUnit}"/></StackPanel>
+                        <StackPanel><TextBlock Text="قيمة المخزون" Style="{StaticResource MetricTitle}"/><TextBlock x:Name="InventoryValue" Text="0" Style="{StaticResource MetricValue}"/><TextBlock Text="ريال سعودي" Style="{StaticResource MetricUnit}"/></StackPanel>
                     </Border>
                 </UniformGrid>
 
@@ -99,6 +99,7 @@
                                 <Button Content="سند صرف" Style="{StaticResource QuickButton}" Click="QuickAction_Click"/>
                                 <Button Content="تقرير يومي" Style="{StaticResource QuickButton}" Click="QuickAction_Click"/>
                                 <Button Content="نسخة احتياطية" Style="{StaticResource QuickButton}" Click="QuickAction_Click"/>
+                                <Button Content="استعادة نسخة" Style="{StaticResource QuickButton}" Click="QuickAction_Click"/>
                             </UniformGrid>
                         </StackPanel>
                     </Border>
